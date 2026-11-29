@@ -1,10 +1,20 @@
 # buzzit
 
+[![Build & Verify buzzit (Test Only)](https://github.com/mskian/buzzit/actions/workflows/android-build-test.yml/badge.svg)](https://github.com/mskian/buzzit/actions/workflows/android-build-test.yml)  
+
 A lightweight, 100% offline Android notification scheduler and watch alert companion powered by the [Gadgetbridge](https://gadgetbridge.org/) Intent API.
 
 Built with Kotlin, Jetpack Compose, Material 3 Expressive design, and local SQLite storage — targeting **Android 16 (SDK 36)** with zero internet, Bluetooth, or location permissions.
 
-**Repository:** [https://github.com/mskian/buzzit](https://github.com/mskian/buzzit)
+**Repository:** [https://github.com/mskian/buzzit](https://github.com/mskian/buzzit)  
+
+---
+
+## Screenshots
+
+| Home | Buzz | Lab | Permissions and Themes |
+| :--: | :--: | :--: | :--: |
+| <img src="screenshots/1.jpg" width="200" alt="Home"> | <img src="screenshots/2.jpg" width="200" alt="buzz"> | <img src="screenshots/3.jpg" width="200" alt="Lab"> | <img src="screenshots/4.jpg" width="200" alt="Permissions and Themes"> |
 
 ---
 
