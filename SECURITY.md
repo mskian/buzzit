@@ -16,6 +16,7 @@
 * **Input Validation & XSS Hardening:** Two-pass sanitization and rejection of HTML tags, `<script>`/`<iframe>`/`<svg>` blocks, dangerous URI schemes (`javascript:`, `data:text/html`), inline event handlers, CSS expressions, BiDi override characters, and null/control characters across UI forms, database writes, and backup imports.
 * **Backup Integrity:** Exported backups are verified with a canonical **SHA-256** checksum using constant-time comparison (`MessageDigest.isEqual`) and capped at 2 MB / 3,000 items to prevent memory exhaustion.
 * **Release Hardening:** R8 full-mode minification, resource shrinking, and ProGuard stripping of `android.util.Log` calls in release builds.
+* **Scope boundary:** Local SQLite data is not encrypted with a PIN or Keystore lock, which is standard for reminder titles — just avoid storing sensitive personal secrets inside alert text.
 
 ## Reporting a Vulnerability
 

@@ -6,7 +6,8 @@ A lightweight, 100% offline Android notification scheduler and watch alert compa
 
 Built with Kotlin, Jetpack Compose, Material 3 Expressive design, and local SQLite storage — targeting **Android 16 (SDK 36)** with zero internet, Bluetooth, or location permissions.
 
-**Repository:** [https://github.com/mskian/buzzit](https://github.com/mskian/buzzit)  
+- **Repository:** [https://github.com/mskian/buzzit](https://github.com/mskian/buzzit)
+- Download Signed **APK** from release Page  
 
 ---
 
@@ -161,6 +162,12 @@ For signed release builds, set `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWO
 * [License (GNU GPLv3)](LICENSE)
 
 ---
+
+## AI Transparency
+
+**buzzit** was developed with the assistance of **AI** for code generation, UI iteration, debugging, and documentation under human direction and real-device testing.
+
+The app itself includes **no AI SDKs, no cloud APIs, and no internet permission** — everything runs 100% offline on your device. Read the full [AI Usage Policy](aipolicy.md) for details.  
 
 ## License
 
