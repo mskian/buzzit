@@ -1,0 +1,74 @@
+name: Build & Verify buzzit (Test Only)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Verify Android SDK 36, Kotlin Compile & Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+
+      - name: Verify Android SDK, R8 & Minimal Permissions Configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          GRADLE_FILE="app/build.gradle.kts"
+          MANIFEST_FILE="app/src/main/AndroidManifest.xml"
+
+          test -f "$GRADLE_FILE" || { echo "ERROR: $GRADLE_FILE missing"; exit 1; }
+          test -f "$MANIFEST_FILE" || { echo "ERROR: $MANIFEST_FILE missing"; exit 1; }
+
+          grep -Eq 'compileSdk\s*=\s*36' "$GRADLE_FILE" || { echo "ERROR: compileSdk must be 36"; exit 1; }
+          grep -Eq 'targetSdk\s*=\s*36' "$GRADLE_FILE" || { echo "ERROR: targetSdk must be 36"; exit 1; }
+          grep -Eq 'isMinifyEnabled\s*=\s*true' "$GRADLE_FILE" || { echo "ERROR: isMinifyEnabled must be true"; exit 1; }
+          grep -Eq 'isShrinkResources\s*=\s*true' "$GRADLE_FILE" || { echo "ERROR: isShrinkResources must be true"; exit 1; }
+
+          if grep -Eq 'android\.permission\.(INTERNET|BLUETOOTH|ACCESS_FINE_LOCATION)' "$MANIFEST_FILE"; then
+            echo "ERROR: Unexpected network, Bluetooth, or location permission found in manifest."
+            exit 1
+          fi
+
+          echo "SDK 36, R8 minification, and minimal offline permission checks passed."
+
+      - name: Compile Kotlin (Debug & Release) and Run Android Lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon compileDebugKotlin compileReleaseKotlin lintDebug

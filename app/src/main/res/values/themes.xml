@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BuzzIt" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF6F8FC</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

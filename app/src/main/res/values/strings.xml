@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">buzzit</string>
+    <string name="app_description">Private offline watch notification scheduler powered by Gadgetbridge Intent API</string>
+</resources>
