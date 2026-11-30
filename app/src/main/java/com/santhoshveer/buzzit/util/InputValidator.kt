@@ -199,6 +199,27 @@ object InputValidator {
         }
     }
 
+    fun todayUtcMidnightMillis(): Long {
+        val local = Calendar.getInstance()
+        val utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(Calendar.YEAR, local.get(Calendar.YEAR))
+            set(Calendar.MONTH, local.get(Calendar.MONTH))
+            set(Calendar.DAY_OF_MONTH, local.get(Calendar.DAY_OF_MONTH))
+        }
+        return utc.timeInMillis
+    }
+
+    fun formatTriggerTime(triggerAtMillis: Long): String {
+        if (triggerAtMillis <= 0L) return ""
+        val nowCal = Calendar.getInstance()
+        val targetCal = Calendar.getInstance().apply { timeInMillis = triggerAtMillis }
+        val sameDay = nowCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR) &&
+            nowCal.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
+        val pattern = if (sameDay) "hh:mm a" else "dd MMM, hh:mm a"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(triggerAtMillis))
+    }
+
     fun combineDateAndTime(dateMillis: Long, hour: Int, minute: Int): Long {
         val utcCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
             timeInMillis = dateMillis

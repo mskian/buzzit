@@ -800,7 +800,7 @@ fun BuzzScreen(
     }
 
     if (showDateDialog) {
-        val dateState = rememberDatePickerState(initialSelectedDateMillis = dateMillis ?: System.currentTimeMillis())
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = dateMillis ?: InputValidator.todayUtcMidnightMillis())
         DatePickerDialog(
             onDismissRequest = { showDateDialog = false },
             confirmButton = {

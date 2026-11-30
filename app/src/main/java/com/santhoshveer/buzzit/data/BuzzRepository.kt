@@ -38,10 +38,13 @@ class BuzzRepository(context: Context) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val db = BuzzDatabase(appContext)
+    private val db = BuzzDatabase.getInstance(appContext)
+    @Volatile
+    private var liveWatchConnected: Boolean = true
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val actionMutex = Mutex()
     private var receiverRegistered = false
+    private var internalReceiverRegistered = false
 
     private val _themeMode = MutableStateFlow(ThemeMode.fromKey(prefs.getString(KEY_THEME, ThemeMode.SYSTEM.key)))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -72,19 +75,20 @@ class BuzzRepository(context: Context) {
             val action = intent?.action ?: return
             repoScope.launch {
                 actionMutex.withLock {
-                    val current = db.getAppSettings()
                     when (action) {
                         GadgetbridgeBridge.ACTION_BLUETOOTH_CONNECTED -> {
-                            db.saveAppSettings(current.copy(watchConnected = true))
+                            liveWatchConnected = true
                         }
                         GadgetbridgeBridge.ACTION_BLUETOOTH_DISCONNECTED,
                         GadgetbridgeBridge.ACTION_BLUETOOTH_DISCONNECT -> {
-                            db.saveAppSettings(current.copy(watchConnected = false))
+                            liveWatchConnected = false
                         }
                         BluetoothAdapter.ACTION_STATE_CHANGED -> {
                             val btState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-                            if (btState == BluetoothAdapter.STATE_OFF || btState == BluetoothAdapter.STATE_TURNING_OFF) {
-                                db.saveAppSettings(current.copy(watchConnected = false))
+                            when (btState) {
+                                BluetoothAdapter.STATE_OFF,
+                                BluetoothAdapter.STATE_TURNING_OFF -> liveWatchConnected = false
+                                BluetoothAdapter.STATE_ON -> liveWatchConnected = true
                             }
                         }
                     }
@@ -94,13 +98,25 @@ class BuzzRepository(context: Context) {
         }
     }
 
+    private val internalDeliveryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != BuzzReminderScheduler.ACTION_REMINDER_DELIVERED) return
+            repoScope.launch {
+                actionMutex.withLock {
+                    syncBridgeStatusInternal()
+                }
+                loadPage(_currentPage.value)
+            }
+        }
+    }
+
     init {
         registerConnectionMonitor()
         repoScope.launch {
-            migrateLegacyStorageToDatabase()
-            syncBridgeStatusInternal()
-            loadPage(0)
-            BuzzReminderScheduler.syncNextAlarm(appContext)
+            runCatching { migrateLegacyStorageToDatabase() }
+            runCatching { syncBridgeStatusInternal() }
+            runCatching { loadPage(0) }
+            runCatching { BuzzReminderScheduler.syncNextAlarm(appContext) }
         }
     }
 
@@ -120,6 +136,17 @@ class BuzzRepository(context: Context) {
                 ContextCompat.RECEIVER_EXPORTED
             )
             receiverRegistered = true
+        }
+        if (!internalReceiverRegistered) {
+            runCatching {
+                ContextCompat.registerReceiver(
+                    appContext,
+                    internalDeliveryReceiver,
+                    IntentFilter(BuzzReminderScheduler.ACTION_REMINDER_DELIVERED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                internalReceiverRegistered = true
+            }
         }
     }
 
@@ -159,8 +186,11 @@ class BuzzRepository(context: Context) {
         }
     }
 
-    fun refreshBridgeStatusAsync() {
+    fun refreshBridgeStatusAsync(resyncAlarms: Boolean = false) {
         repoScope.launch {
+            if (resyncAlarms) {
+                runCatching { BuzzReminderScheduler.syncNextAlarm(appContext) }
+            }
             actionMutex.withLock {
                 syncBridgeStatusInternal()
             }
@@ -202,7 +232,7 @@ class BuzzRepository(context: Context) {
                 detail = "Gadgetbridge is closed. Open Gadgetbridge and reconnect your watch."
                 readyToDeliver = settings.phoneMirrorEnabled
             }
-            !settings.watchConnected -> {
+            !liveWatchConnected -> {
                 state = BridgeConnectionState.DISCONNECTED
                 detail = "Watch disconnected in Gadgetbridge. Reconnect your watch and tap Link Bridge."
                 readyToDeliver = settings.phoneMirrorEnabled
@@ -383,7 +413,9 @@ class BuzzRepository(context: Context) {
             delay(200L)
             if (res.isSuccess) {
                 val current = db.getAppSettings()
+                liveWatchConnected = true
                 db.saveAppSettings(current.copy(bridgeLinked = true, watchConnected = true))
+                BuzzReminderScheduler.syncNextAlarm(appContext)
                 syncBridgeStatusInternal()
                 Result.success("Gadgetbridge bridge linked.")
             } else {
@@ -529,7 +561,7 @@ class BuzzRepository(context: Context) {
                         IllegalStateException("Gadgetbridge is closed. Open Gadgetbridge and reconnect your watch.")
                     )
                 }
-                if (!settings.watchConnected) {
+                if (!liveWatchConnected) {
                     syncBridgeStatusInternal()
                     return@withLock Result.failure(
                         IllegalStateException("Watch disconnected in Gadgetbridge. Reconnect your watch and tap Link Bridge.")
@@ -607,10 +639,11 @@ class BuzzRepository(context: Context) {
         reminderDaysMask: Int,
         vibrationEnabled: Boolean,
         vibrationIntensity: VibrationIntensity
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<String> = withContext(Dispatchers.IO) {
         val error = InputValidator.validateBuzzInput(
             title, description, reminderEnabled, scheduleType, hour, minute,
-            reminderDateMillis, reminderDaysMask, requireFutureDate = id == 0L
+            reminderDateMillis, reminderDaysMask,
+            requireFutureDate = reminderEnabled && scheduleType == ScheduleType.SINGLE_DATE
         )
         if (error != null) return@withContext Result.failure(IllegalArgumentException(error))
 
@@ -635,19 +668,50 @@ class BuzzRepository(context: Context) {
         actionMutex.withLock {
             runCatching {
                 if (id == 0L) db.insert(item) else db.update(item)
-                BuzzReminderScheduler.syncNextAlarm(appContext)
+                val scheduleRes = BuzzReminderScheduler.syncNextAlarm(appContext)
                 loadPage(if (id == 0L) 0 else _currentPage.value)
+                val verb = if (id == 0L) "Buzz saved" else "Buzz updated"
+                val itemNext = BuzzReminderScheduler.nextTriggerMillis(item, now)
+                if (reminderEnabled && itemNext != null) {
+                    val timeLabel = InputValidator.formatTriggerTime(itemNext)
+                    if (scheduleRes.exactAlarmUsed) {
+                        "$verb • Scheduled for $timeLabel"
+                    } else {
+                        "$verb • Scheduled ~$timeLabel (allow Alarms in About for exact timing)"
+                    }
+                } else {
+                    "$verb."
+                }
             }
         }
     }
 
-    suspend fun toggleReminder(item: BuzzNotificationItem, enabled: Boolean): Result<Unit> =
+    suspend fun toggleReminder(item: BuzzNotificationItem, enabled: Boolean): Result<String> =
         withContext(Dispatchers.IO) {
+            if (enabled && item.scheduleType == ScheduleType.SINGLE_DATE) {
+                val dateMs = item.reminderDateMillis
+                if (dateMs == null || InputValidator.combineDateAndTime(dateMs, item.reminderHour, item.reminderMinute) <= System.currentTimeMillis() + 5_000L) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException("This single-date reminder is in the past. Tap Edit to pick a future date/time.")
+                    )
+                }
+            }
             actionMutex.withLock {
                 runCatching {
-                    db.setReminderEnabled(item.id, enabled, System.currentTimeMillis())
+                    val now = System.currentTimeMillis()
+                    db.setReminderEnabled(item.id, enabled, now)
                     BuzzReminderScheduler.syncNextAlarm(appContext)
                     loadPage(_currentPage.value)
+                    if (enabled) {
+                        val nextMs = BuzzReminderScheduler.nextTriggerMillis(
+                            item.copy(reminderEnabled = true, lastTriggeredAt = 0L),
+                            now
+                        )
+                        if (nextMs != null) "Reminder enabled • Next at ${InputValidator.formatTriggerTime(nextMs)}"
+                        else "Reminder enabled."
+                    } else {
+                        "Reminder paused."
+                    }
                 }
             }
         }
@@ -725,8 +789,11 @@ class BuzzRepository(context: Context) {
             runCatching { appContext.unregisterReceiver(connectionEventReceiver) }
             receiverRegistered = false
         }
+        if (internalReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(internalDeliveryReceiver) }
+            internalReceiverRegistered = false
+        }
         repoScope.cancel()
-        runCatching { db.close() }
     }
 
     companion object {

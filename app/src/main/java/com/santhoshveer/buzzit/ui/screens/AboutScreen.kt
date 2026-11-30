@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Cancel
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.santhoshveer.buzzit.BuildConfig
 import com.santhoshveer.buzzit.model.PermissionSnapshot
 import com.santhoshveer.buzzit.model.ThemeMode
+import com.santhoshveer.buzzit.util.PermissionHelper
 import com.santhoshveer.buzzit.ui.components.ExpressiveLoadingSpinner
 import com.santhoshveer.buzzit.ui.components.ExpressiveStatusProgressBar
 import com.santhoshveer.buzzit.ui.components.ExpressiveWavyLoadingBar
@@ -77,6 +79,7 @@ fun AboutScreen(
     onManageNotificationsClick: () -> Unit,
     onManageExactAlarmsClick: () -> Unit,
     onManageBatteryOptimizationClick: () -> Unit,
+    onManageAutostartClick: () -> Unit,
     onExportBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
     onClearAllDataConfirm: () -> Unit
@@ -296,10 +299,67 @@ fun AboutScreen(
                     PermissionManageRow(
                         icon = Icons.Rounded.BatterySaver,
                         title = "Disable Battery Optimization",
-                        subtitle = if (permissions.batteryOptimizationIgnored) "Unrestricted background delivery active" else "Recommended on HyperOS for on-time buzzes",
+                        subtitle = if (permissions.batteryOptimizationIgnored) "Unrestricted background delivery active" else "Set to Unrestricted for on-time background buzzes",
                         enabled = permissions.batteryOptimizationIgnored,
                         onClick = onManageBatteryOptimizationClick
                     )
+
+                    Surface(
+                        onClick = onManageAutostartClick,
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayCircleOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = if (PermissionHelper.isXiaomiHyperOsDevice()) "Background Autostart" else "Background App Access",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (PermissionHelper.isXiaomiHyperOsDevice()) "Recommended on HyperOS so scheduled alerts fire when buzzit is closed" else "Open app settings to confirm unrestricted background execution",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "Open Autostart",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -1,15 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
+
     <queries>
         <package android:name="nodomain.freeyourgadget.gadgetbridge" />
         <package android:name="nodomain.freeyourgadget.gadgetbridge.nightly" />
         <package android:name="nodomain.freeyourgadget.gadgetbridge.debug" />
         <package android:name="com.espruino.gadgetbridge.banglejs" />
+        <package android:name="com.miui.securitycenter" />
         <intent>
             <action android:name="nodomain.freeyourgadget.gadgetbridge.BLUETOOTH_CONNECT" />
         </intent>
@@ -49,9 +60,12 @@
 
         <receiver
             android:name=".notifications.BuzzReminderReceiver"
+            android:enabled="true"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
@@ -59,6 +73,10 @@
                 <action android:name="com.santhoshveer.buzzit.ACTION_BUZZ_REMINDER" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            tools:node="remove" />
 
     </application>
 

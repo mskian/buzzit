@@ -25,6 +25,25 @@
 }
 
 -keep class com.santhoshveer.buzzit.notifications.BuzzReminderReceiver { *; }
+-keep class com.santhoshveer.buzzit.notifications.BuzzReminderReceiver$* { *; }
+-keep class com.santhoshveer.buzzit.notifications.BuzzReminderWorker { *; }
+-keep class com.santhoshveer.buzzit.notifications.BuzzWatchdogWorker { *; }
+
+-keep class * extends androidx.room.RoomDatabase {
+    void <init>();
+}
+
+-keep class * implements androidx.startup.Initializer {
+    void <init>();
+}
+
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}
 
 -keepattributes *Annotation*
 

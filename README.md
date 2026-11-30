@@ -211,6 +211,7 @@ flowchart TD
 | `VIBRATE` | Trigger optional Medium or Strong phone vibration patterns |
 | `SCHEDULE_EXACT_ALARM` | Fire scheduled alerts on time (gracefully falls back if disabled) |
 | `RECEIVE_BOOT_COMPLETED` | Restore your next scheduled reminder after a phone reboot |
+| `WAKE_LOCK` | Keep CPU awake briefly while a background alarm dispatches your alert |
 
 ---
 

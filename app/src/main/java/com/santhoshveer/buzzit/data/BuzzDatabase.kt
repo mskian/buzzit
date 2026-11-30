@@ -14,7 +14,7 @@ import com.santhoshveer.buzzit.model.ScheduleType
 import com.santhoshveer.buzzit.model.VibrationIntensity
 import com.santhoshveer.buzzit.util.InputValidator
 
-class BuzzDatabase(context: Context) : SQLiteOpenHelper(
+class BuzzDatabase private constructor(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     DB_NAME,
     null,
@@ -423,9 +423,12 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     fun setReminderEnabled(id: Long, enabled: Boolean, updatedAt: Long): Int {
-        val cv = ContentValues(2).apply {
+        val cv = ContentValues(3).apply {
             put(COL_REMINDER_ENABLED, if (enabled) 1 else 0)
             put(COL_UPDATED_AT, updatedAt.coerceAtLeast(0L))
+            if (enabled) {
+                put(COL_LAST_TRIGGERED_AT, 0L)
+            }
         }
         return writableDatabase.update(TABLE_BUZZES, cv, "$COL_ID = ?", arrayOf(id.toString()))
     }
@@ -496,6 +499,15 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     companion object {
+        @Volatile
+        private var INSTANCE: BuzzDatabase? = null
+
+        fun getInstance(context: Context): BuzzDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: BuzzDatabase(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+
         private const val DB_NAME = "buzzit.db"
         private const val DB_VERSION = 4
         private const val MAX_STAT_COUNT = 999_999_999_999L

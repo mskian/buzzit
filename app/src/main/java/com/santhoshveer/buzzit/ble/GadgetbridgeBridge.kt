@@ -171,6 +171,7 @@ object GadgetbridgeBridge {
             for (pkg in pkgs) {
                 val intent = Intent(ACTION_BLUETOOTH_CONNECT).apply {
                     setPackage(pkg)
+                    addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 }
                 context.sendBroadcast(intent)
             }
@@ -228,6 +229,7 @@ object GadgetbridgeBridge {
     ) {
         val intent = Intent(ACTION_CUSTOM_NOTIFICATION).apply {
             setPackage(pkg)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra("type", "GENERIC_SMS")
             putExtra("sender", title)
             putExtra("subject", title)
@@ -254,6 +256,7 @@ object GadgetbridgeBridge {
 
         val intent = Intent(ACTION_PEBBLE_SEND_NOTIFICATION).apply {
             setPackage(pkg)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra("messageType", "PEBBLE_ALERT")
             putExtra("sender", "buzzit")
             putExtra("notificationData", notificationJson)

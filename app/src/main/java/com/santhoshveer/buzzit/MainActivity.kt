@@ -133,7 +133,7 @@ private fun BuzzItApp(repository: BuzzRepository) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissions = PermissionHelper.snapshot(context)
-                repository.refreshBridgeStatusAsync()
+                repository.refreshBridgeStatusAsync(resyncAlarms = true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -227,6 +227,7 @@ private fun BuzzItApp(repository: BuzzRepository) {
             !PermissionHelper.hasNotificationPermission(context)
         ) {
             openNotifSettingsOnDeny = true
+            PermissionHelper.markNotificationPrompted(context)
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             return
         }
@@ -298,6 +299,7 @@ private fun BuzzItApp(repository: BuzzRepository) {
                                     !PermissionHelper.hasNotificationPermission(context)
                                 ) {
                                     openNotifSettingsOnDeny = true
+                                    PermissionHelper.markNotificationPrompted(context)
                                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else {
                                     scope.launch {
@@ -348,6 +350,7 @@ private fun BuzzItApp(repository: BuzzRepository) {
                                 !PermissionHelper.hasNotificationPermission(context)
                             ) {
                                 openNotifSettingsOnDeny = false
+                                PermissionHelper.markNotificationPrompted(context)
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                             scope.launch {
@@ -355,9 +358,9 @@ private fun BuzzItApp(repository: BuzzRepository) {
                                     id, title, desc, remEnabled, schedType,
                                     h, m, dMillis, dMask, vibEnabled, vibInt
                                 )
-                                res.onSuccess {
+                                res.onSuccess { msg ->
                                     onDone(null)
-                                    showMessage(if (id == 0L) "Buzz saved." else "Buzz updated.")
+                                    showMessage(msg)
                                 }.onFailure {
                                     onDone(it.message ?: "Could not save notification.")
                                 }
@@ -366,6 +369,7 @@ private fun BuzzItApp(repository: BuzzRepository) {
                         onToggleReminder = { item, enabled ->
                             scope.launch {
                                 repository.toggleReminder(item, enabled)
+                                    .onSuccess { msg -> showMessage(msg) }
                                     .onFailure { showMessage(it.message ?: "Update failed.") }
                             }
                         },
@@ -483,9 +487,8 @@ private fun BuzzItApp(repository: BuzzRepository) {
                         onThemeModeChange = { repository.setThemeMode(it) },
                         onDynamicColorChange = { repository.setDynamicColor(it) },
                         onManageNotificationsClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                !PermissionHelper.hasRuntimeNotificationPermission(context)
-                            ) {
+                            if (PermissionHelper.shouldRequestRuntimeNotificationDialog(context)) {
+                                PermissionHelper.markNotificationPrompted(context)
                                 openNotifSettingsOnDeny = true
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
@@ -500,6 +503,10 @@ private fun BuzzItApp(repository: BuzzRepository) {
                         onManageBatteryOptimizationClick = {
                             val opened = PermissionHelper.openBatteryOptimizationSettings(context)
                             if (!opened) showMessage("Open Android Settings → Apps → buzzit → Battery.")
+                        },
+                        onManageAutostartClick = {
+                            val opened = PermissionHelper.openAutostartSettings(context)
+                            if (!opened) showMessage("Open Settings → Apps → buzzit → Enable Autostart.")
                         },
                         onExportBackupClick = {
                             exportBackupLauncher.launch("buzzit-backup-v3.json")
