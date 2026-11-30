@@ -1,0 +1,22 @@
+buzzit is a lightweight, 100% offline Android reminder scheduler and watch alert companion built for Gadgetbridge.
+
+Schedule custom notifications on your phone and deliver them straight to your connected smartwatch through Gadgetbridge's Intent API—with zero internet, Bluetooth, or location permissions.
+
+Key Features:
+- Direct Gadgetbridge Intent API Delivery: Send custom watch alerts without posting phone notifications (supports Custom Debug Intent, PebbleKit, or Both).
+- Optional Phone Mirror Mode: Toggle between direct watch-only intents and local phone notifications via buzzit.
+- Strict Link & Live Connection Monitoring: Detects whether Gadgetbridge is installed, running, and Bluetooth is enabled, pausing dispatches whenever unlinked or disconnected.
+- Flexible Scheduling: Create Every Day, Selected Days (Sun–Sat), or Single Date alerts with optional Medium or Strong phone vibration.
+- Dual Background Reliability: Combines a single AlarmManager slot with Jetpack WorkManager persistent backup tasks to keep battery and CPU impact near zero.
+- Bridge Lab: Customize your watch display name, test notification title/message, vibration strength, and intent mode—all stored locally in SQLite.
+- Verified Offline Backups: Export and restore your alerts and Lab settings in a SHA-256 verified JSON backup file.
+- Material 3 Expressive UI: Clean System, Light, Dark, and AMOLED themes with optional Wallpaper Dynamic Colors.
+
+Privacy & Offline Design:
+- Zero internet, Bluetooth, location, or external storage permissions.
+- No ads, no analytics, no accounts, and no cloud sync.
+- All schedules, counters, and settings remain strictly on your device.
+
+Requirements:
+- Gadgetbridge installed and paired with your watch.
+- For direct watch alerts without phone notifications, enable "Allow Debug Commands" in Gadgetbridge (Settings -> Developer options -> Intent API).

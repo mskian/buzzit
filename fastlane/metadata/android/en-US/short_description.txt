@@ -1,0 +1,1 @@
+Offline watch alert scheduler powered by Gadgetbridge Intent API

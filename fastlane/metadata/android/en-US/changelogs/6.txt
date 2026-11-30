@@ -1,0 +1,6 @@
+v1.1.4 (Build 6)
+- Fixed release startup crash with AGP 9 R8 rules and WorkManager 2.11.2.
+- Added persistent WorkManager backup scheduling alongside AlarmManager with duplicate-alert protection.
+- Fixed premature alert triggers when returning from background settings.
+- Added Phone Mirror toggle, live Gadgetbridge disconnect detection, and Debug Intent API setup guide in Bridge Lab.
+- Improved About page permission settings links across Android 13–16 and HyperOS.
