@@ -66,27 +66,125 @@ Instead of competing for your watch's Bluetooth connection or running heavy back
 
 ## How It Works
 
+```mermaid
+```mermaid
+flowchart TD
+    User(["User opens buzzit"]) --> Nav{"4 Main Tabs"}
+
+    Nav --> Home["Home<br/>Watch Status, Readiness, Quick Test<br/>Compact Active and Sent Counts"]
+    Nav --> Buzz["Buzz<br/>Add/Edit Popup, 2 per Page<br/>Daily, Days, Single Date, Buzz Now"]
+    Nav --> Lab["Bridge Lab<br/>Link/Unlink, Phone Mirror Toggle<br/>Intent Mode, Custom Test, Setup Guide"]
+    Nav --> About["About<br/>Themes, Permissions Manager<br/>SHA-256 Backup/Restore, Clear Data"]
+
+    Buzz -->|"Save or Edit"| Validator["InputValidator<br/>2-Pass XSS, HTML, BiDi Sanitization"]
+    Lab -->|"Save Watch Name, Test Text, Mode"| Validator
+    Validator --> DB[("SQLite WAL Database v4<br/>buzz_notifications, app_settings, delivery_stats")]
+
+    About -->|"Export or Restore v3 JSON"| Backup["BackupManager<br/>SHA-256 Verify, 2 MB Cap"]
+    Backup <--> DB
+    About -->|"Clear All Data"| Reset["Wipe DB, Cancel Alarms<br/>Clear Notifications, Reset Defaults"]
+    Reset --> DB
+
+    DB -->|"Next Upcoming Alert"| Scheduler["BuzzReminderScheduler<br/>Single AlarmManager Slot"]
+    Scheduler -->|"Exact Alarms ON"| Exact["AlarmClock or ExactAndAllowWhileIdle"]
+    Scheduler -->|"Exact Alarms OFF or Doze"| Inexact["setAndAllowWhileIdle<br/>Doze Catch-Up and 20m Dedup"]
+    Exact --> Trigger(("Alert Triggered"))
+    Inexact --> Trigger
+
+    Home -->|"Test Notification"| Trigger
+    Buzz -->|"Buzz Now or Test Buzz"| Trigger
+    Lab -->|"Send Test"| Trigger
+
+    Monitor["Live Gadgetbridge Monitor<br/>Installed, Not Closed, BT ON, Watch Connected"] --> Gate{"Bridge Linked?"}
+    DB -->|"Read Link State and Settings"| Gate
+    Trigger --> Gate
+
+    Gate -->|"No - Unlinked or Missing"| Blocked["Blocked<br/>Prompt to Link Bridge in Lab"]
+    Gate -->|"Yes"| Mode{"Phone Mirror Enabled?"}
+
+    Mode -->|"ON"| NotifCheck{"Notification Permission?"}
+    NotifCheck -->|"Denied"| AskPerm["Prompt or Open Notification Settings"]
+    NotifCheck -->|"Allowed"| LocalNotif["Post Local Phone Notification<br/>ic_stat_buzzit and Optional ALARM Haptics"]
+    LocalNotif --> Record["Record Count in SQLite<br/>delivery_stats"]
+
+    Mode -->|"OFF - Default"| HealthCheck{"BT ON, Gadgetbridge Running<br/>and Watch Connected?"}
+    HealthCheck -->|"No - Disconnected or Closed"| DiscErr["Show Disconnected Status<br/>Open Gadgetbridge or Reconnect"]
+    HealthCheck -->|"Yes"| IntentAPI["Send Gadgetbridge Intent Broadcast<br/>Custom Debug, PebbleKit, or Both<br/>Optional Phone Haptics"]
+    IntentAPI --> Watch(["Watch Buzzes Directly<br/>No Phone Notification"])
+    IntentAPI --> Record
+```
+```
+
 ```text
-+-------------------------------------------------------------------+
-|                             buzzit                                |
-|  SQLite WAL DB (alerts, settings, delivery stats)                 |
-|  Single-Alarm Scheduler (AlarmClock -> Exact -> AllowWhileIdle)   |
-+---------------------------------+---------------------------------+
-                                  |
-                  (Only when Bridge is Linked)
-                                  |
-            +---------------------+---------------------+
-            v                                           v
-  Gadgetbridge Intent API                     Local Android Notification
-  - DEBUG_SEND_NOTIFICATION                   + ALARM-usage Phone Haptics
-  - com.getpebble.action.SEND_NOTIFICATION    (Forwarded by Gadgetbridge)
-            |                                           |
-            +---------------------+---------------------+
-                                  v
-                            Gadgetbridge
-                                  |
-                                  v
-                     Connected Watch (e.g. Redmi Watch 5 Lite)
++------------------------------------------------------------------------------+
+|                                 buzzit                             |
+|  100% Offline • Zero Internet/Bluetooth/Location Permissions • SDK 36        |
++------------------------------------------------------------------------------+
+       |                     |                     |                     |
+       v                     v                     v                     v
+   [ Home ]              [ Buzz ]            [ Bridge Lab ]          [ About ]
+ - Watch Status        - Add/Edit Popup     - Link / Unlink         - Themes
+ - Test Notification   - 2 Alerts / Page    - Phone Mirror Toggle   - Permissions
+ - Readiness (3/3)     - Daily/Days/Date    - Custom/PebbleKit/Both - SHA-256 Backup
+ - Compact Counts      - Buzz Now           - Saved Test & Haptics  - Clear Data
+       |                     |                     |                     |
+       +---------------------+----------+----------+---------------------+
+                                        |
+                                        v
+                   [ InputValidator (2-Pass XSS / HTML Safe) ]
+                                        |
+                                        v
+       +----------------------------------------------------------------+
+       |                 Local SQLite WAL Database (v4)                 |
+       |  • buzz_notifications  • app_settings  • delivery_stats        |
+       +--------------------------------+-------------------------------+
+                                        |
+              +-------------------------+-------------------------+
+              |                                                   |
+              v                                                   v
+ [ BuzzReminderScheduler ]                           [ Manual Test / Buzz Now ]
+  - Single next-up alarm                              (Home • Buzz • Lab)
+  - Exact: AlarmClock / ExactWhileIdle                            |
+  - Fallback: setAndAllowWhileIdle + Doze Catch-up                |
+              |                                                   |
+              +-------------------------+-------------------------+
+                                        |
+                                        v
+                     +-------------------------------------+
+                     |   Strict Link & Connection Gate     |
+                     | (Installed • Linked • Health Check) |
+                     +------------------+------------------+
+                                        |
+                    +-------------------+-------------------+
+                    | (Unlinked)                            | (Linked)
+                    v                                       v
+       [ Delivery Blocked ]                    +------------------------+
+       Prompt: Link Bridge in Lab              | Phone Mirror Setting?  |
+                                               +-----------+------------+
+                                                           |
+                          +--------------------------------+-------------------------------+
+                          | (ON: Phone Mirror)                                             | (OFF: Direct Intent)
+                          v                                                                v
+            [ Local Phone Notification ]                                     [ Live Gadgetbridge Health Check ]
+            - Checks Notification Permission                                 - BT ON • App Running • Watch Connected
+            - Monochrome icon (ic_stat_buzzit)                                             |
+            - Optional Medium/Strong Haptics                                 +-------------+-------------+
+                          |                                                  | (Offline)                 | (Ready)
+                          |                                                  v                           v
+                          |                                     [ Show Disconnected ]      [ Gadgetbridge Intent API ]
+                          |                                     Open App / Reconnect        - DEBUG_SEND_NOTIFICATION
+                          |                                                                 - PEBBLE_ALERT (PebbleKit)
+                          |                                                                 - Optional Phone Haptics
+                          |                                                                              |
+                          |                                                                              v
+                          |                                                                [ Watch Buzzes Directly ]
+                          |                                                                (No Phone Notification)
+                          |                                                                              |
+                          +---------------------------------------+--------------------------------------+
+                                                                  |
+                                                                  v
+                                                  [ Update SQLite delivery_stats ]
+                                                  (Compact total & last sent time)
 ```
 
 1. **Zero Bluetooth Contention:** Gadgetbridge maintains the sole Bluetooth connection to your watch.
