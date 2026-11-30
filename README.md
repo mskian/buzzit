@@ -67,7 +67,6 @@ Instead of competing for your watch's Bluetooth connection or running heavy back
 ## How It Works
 
 ```mermaid
-```mermaid
 flowchart TD
     User(["User opens buzzit"]) --> Nav{"4 Main Tabs"}
 
@@ -112,7 +111,6 @@ flowchart TD
     HealthCheck -->|"Yes"| IntentAPI["Send Gadgetbridge Intent Broadcast<br/>Custom Debug, PebbleKit, or Both<br/>Optional Phone Haptics"]
     IntentAPI --> Watch(["Watch Buzzes Directly<br/>No Phone Notification"])
     IntentAPI --> Record
-```
 ```
 
 ```text
