@@ -2,6 +2,21 @@
 
 All notable changes to **buzzit** are documented in this file.
 
+## [1.1.0] - 2026-11-30
+
+### Added
+* **Phone Mirror Notification Mode:** Added a toggle in **Bridge Lab** (stored in SQLite and included in v3 SHA-256 backups) letting you switch between direct watch alerts via the **Gadgetbridge Intent API** (no phone notification needed) and local **Phone Mirror** notifications via `buzzit`.
+* **Debug Intent API Setup Guide in Lab:** Added a responsive step-by-step **How to Enable Debug Intent API** card inside **Bridge Lab** (`Sidebar → Settings → Developer options → Intent API → Allow Debug Commands`).
+* **AI Transparency Policy:** Added `aipolicy.md` and an **AI Transparency** section to `README.md`.
+
+### Improved
+* **Live Gadgetbridge Connection & Health Detection:** Added live monitoring for Gadgetbridge installed/enabled state, force-stopped/closed state (`FLAG_STOPPED`), phone Bluetooth adapter state, and Gadgetbridge `BLUETOOTH_CONNECTED` / `BLUETOOTH_DISCONNECTED` broadcasts, surfacing clear **Disconnected** badges and **Open Gadgetbridge** / **Reconnect** actions on Home and Lab.
+* **SQLite Schema v4 & Backup Format v3:** Persisted `phone_mirror_enabled` and `watch_connected` cleanly with automatic migration and full backward compatibility for v1 and v2 backups.
+* **Lifecycle Cleanup:** Added proper receiver unregistration and coroutine scope cancellation in `BuzzRepository.release()`.
+
+### Fixed
+* **About Page Permission Settings Navigation:** Fixed **Notifications** (`Tap to allow notifications`) not opening Android settings on HyperOS / Android 13–16 after prior denial, and hardened fallback intent handling for **Alarms & Reminders** and **Disable Battery Optimization**.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

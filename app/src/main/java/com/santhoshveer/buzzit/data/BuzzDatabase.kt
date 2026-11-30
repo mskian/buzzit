@@ -71,6 +71,14 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
         if (oldVersion < 3) {
             createAppSettingsTable(db)
         }
+        if (oldVersion < 4) {
+            runCatching {
+                db.execSQL("ALTER TABLE $TABLE_SETTINGS ADD COLUMN $COL_PHONE_MIRROR INTEGER NOT NULL DEFAULT 0")
+            }
+            runCatching {
+                db.execSQL("ALTER TABLE $TABLE_SETTINGS ADD COLUMN $COL_WATCH_CONNECTED INTEGER NOT NULL DEFAULT 1")
+            }
+        }
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_buzzes_updated ON $TABLE_BUZZES ($COL_UPDATED_AT DESC, $COL_ID DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_buzzes_enabled ON $TABLE_BUZZES ($COL_REMINDER_ENABLED)")
     }
@@ -99,12 +107,14 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
                 $COL_SETTINGS_ID INTEGER PRIMARY KEY CHECK($COL_SETTINGS_ID = 1),
                 $COL_WATCH_NAME TEXT NOT NULL CHECK(length($COL_WATCH_NAME) > 0 AND length($COL_WATCH_NAME) <= ${InputValidator.MAX_WATCH_NAME_LENGTH}),
                 $COL_BRIDGE_LINKED INTEGER NOT NULL DEFAULT 0 CHECK($COL_BRIDGE_LINKED IN (0, 1)),
-                $COL_INTENT_MODE TEXT NOT NULL DEFAULT 'both' CHECK($COL_INTENT_MODE IN ('custom', 'pebblekit', 'both')),
+                $COL_INTENT_MODE TEXT NOT NULL DEFAULT 'custom' CHECK($COL_INTENT_MODE IN ('custom', 'pebblekit', 'both')),
                 $COL_TEST_TITLE TEXT NOT NULL CHECK(length($COL_TEST_TITLE) > 0 AND length($COL_TEST_TITLE) <= ${InputValidator.MAX_TITLE_LENGTH}),
                 $COL_TEST_MESSAGE TEXT NOT NULL CHECK(length($COL_TEST_MESSAGE) > 0 AND length($COL_TEST_MESSAGE) <= ${InputValidator.MAX_DESCRIPTION_LENGTH}),
                 $COL_TEST_VIB_ENABLED INTEGER NOT NULL DEFAULT 1 CHECK($COL_TEST_VIB_ENABLED IN (0, 1)),
                 $COL_TEST_VIB_INTENSITY TEXT NOT NULL DEFAULT 'medium' CHECK($COL_TEST_VIB_INTENSITY IN ('medium', 'strong')),
-                $COL_SETTINGS_UPDATED_AT INTEGER NOT NULL DEFAULT 0 CHECK($COL_SETTINGS_UPDATED_AT >= 0)
+                $COL_SETTINGS_UPDATED_AT INTEGER NOT NULL DEFAULT 0 CHECK($COL_SETTINGS_UPDATED_AT >= 0),
+                $COL_PHONE_MIRROR INTEGER NOT NULL DEFAULT 0 CHECK($COL_PHONE_MIRROR IN (0, 1)),
+                $COL_WATCH_CONNECTED INTEGER NOT NULL DEFAULT 1 CHECK($COL_WATCH_CONNECTED IN (0, 1))
             )
             """.trimIndent()
         )
@@ -112,16 +122,18 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
         db.insertWithOnConflict(TABLE_SETTINGS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
-    private fun defaultSettingsValues(now: Long): ContentValues = ContentValues(9).apply {
+    private fun defaultSettingsValues(now: Long): ContentValues = ContentValues(11).apply {
         put(COL_SETTINGS_ID, 1)
         put(COL_WATCH_NAME, LabAppSettings.DEFAULT_WATCH_NAME)
         put(COL_BRIDGE_LINKED, 0)
-        put(COL_INTENT_MODE, GadgetbridgeIntentMode.BOTH.key)
+        put(COL_INTENT_MODE, GadgetbridgeIntentMode.CUSTOM_INTENT.key)
         put(COL_TEST_TITLE, LabAppSettings.DEFAULT_TEST_TITLE)
         put(COL_TEST_MESSAGE, LabAppSettings.DEFAULT_TEST_MESSAGE)
         put(COL_TEST_VIB_ENABLED, 1)
         put(COL_TEST_VIB_INTENSITY, VibrationIntensity.MEDIUM.key)
         put(COL_SETTINGS_UPDATED_AT, now.coerceAtLeast(0L))
+        put(COL_PHONE_MIRROR, 0)
+        put(COL_WATCH_CONNECTED, 1)
     }
 
     private fun sanitizeSettingsForStorage(settings: LabAppSettings, now: Long): ContentValues {
@@ -138,7 +150,7 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
             InputValidator.MAX_DESCRIPTION_LENGTH
         ).ifEmpty { LabAppSettings.DEFAULT_TEST_MESSAGE }
 
-        return ContentValues(8).apply {
+        return ContentValues(10).apply {
             put(COL_WATCH_NAME, safeWatchName)
             put(COL_BRIDGE_LINKED, if (settings.bridgeLinked) 1 else 0)
             put(COL_INTENT_MODE, settings.intentMode.key)
@@ -147,6 +159,8 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
             put(COL_TEST_VIB_ENABLED, if (settings.testVibrationEnabled) 1 else 0)
             put(COL_TEST_VIB_INTENSITY, settings.testVibrationIntensity.key)
             put(COL_SETTINGS_UPDATED_AT, now.coerceAtLeast(0L))
+            put(COL_PHONE_MIRROR, if (settings.phoneMirrorEnabled) 1 else 0)
+            put(COL_WATCH_CONNECTED, if (settings.watchConnected) 1 else 0)
         }
     }
 
@@ -159,14 +173,11 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
             null, null, null, "1"
         ).use { c ->
             if (c.moveToFirst()) {
-                val rawWatch = c.getString(0).orEmpty()
-                val safeWatch = InputValidator.sanitizeSingleLine(rawWatch, InputValidator.MAX_WATCH_NAME_LENGTH)
+                val safeWatch = InputValidator.sanitizeSingleLine(c.getString(0).orEmpty(), InputValidator.MAX_WATCH_NAME_LENGTH)
                     .ifEmpty { LabAppSettings.DEFAULT_WATCH_NAME }
-                val rawTitle = c.getString(3).orEmpty()
-                val safeTitle = InputValidator.sanitizeSingleLine(rawTitle, InputValidator.MAX_TITLE_LENGTH)
+                val safeTitle = InputValidator.sanitizeSingleLine(c.getString(3).orEmpty(), InputValidator.MAX_TITLE_LENGTH)
                     .ifEmpty { LabAppSettings.DEFAULT_TEST_TITLE }
-                val rawMsg = c.getString(4).orEmpty()
-                val safeMsg = InputValidator.sanitizeMultiLine(rawMsg, InputValidator.MAX_DESCRIPTION_LENGTH)
+                val safeMsg = InputValidator.sanitizeMultiLine(c.getString(4).orEmpty(), InputValidator.MAX_DESCRIPTION_LENGTH)
                     .ifEmpty { LabAppSettings.DEFAULT_TEST_MESSAGE }
 
                 LabAppSettings(
@@ -177,7 +188,9 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
                     testMessage = safeMsg,
                     testVibrationEnabled = c.getInt(5) == 1,
                     testVibrationIntensity = VibrationIntensity.fromKey(c.getString(6)),
-                    updatedAt = c.getLong(7).coerceAtLeast(0L)
+                    updatedAt = c.getLong(7).coerceAtLeast(0L),
+                    phoneMirrorEnabled = c.getInt(8) == 1,
+                    watchConnected = c.getInt(9) == 1
                 )
             } else {
                 LabAppSettings()
@@ -443,7 +456,8 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
             if (restoredSettings != null) {
                 createAppSettingsTable(db)
                 val effective = restoredSettings.copy(
-                    bridgeLinked = if (keepCurrentLinkState) currentSettings.bridgeLinked else false
+                    bridgeLinked = if (keepCurrentLinkState) currentSettings.bridgeLinked else false,
+                    watchConnected = currentSettings.watchConnected
                 )
                 db.update(
                     TABLE_SETTINGS,
@@ -483,7 +497,7 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "buzzit.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         private const val MAX_STAT_COUNT = 999_999_999_999L
 
         private const val TABLE_BUZZES = "buzz_notifications"
@@ -519,6 +533,8 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
         private const val COL_TEST_VIB_ENABLED = "test_vib_enabled"
         private const val COL_TEST_VIB_INTENSITY = "test_vib_intensity"
         private const val COL_SETTINGS_UPDATED_AT = "updated_at"
+        private const val COL_PHONE_MIRROR = "phone_mirror_enabled"
+        private const val COL_WATCH_CONNECTED = "watch_connected"
 
         private val ALL_COLUMNS = arrayOf(
             COL_ID, COL_TITLE, COL_DESCRIPTION, COL_REMINDER_ENABLED,
@@ -539,7 +555,9 @@ class BuzzDatabase(context: Context) : SQLiteOpenHelper(
             COL_TEST_MESSAGE,
             COL_TEST_VIB_ENABLED,
             COL_TEST_VIB_INTENSITY,
-            COL_SETTINGS_UPDATED_AT
+            COL_SETTINGS_UPDATED_AT,
+            COL_PHONE_MIRROR,
+            COL_WATCH_CONNECTED
         )
     }
 }

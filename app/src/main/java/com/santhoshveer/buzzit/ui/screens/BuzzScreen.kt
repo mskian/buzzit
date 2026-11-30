@@ -116,7 +116,8 @@ fun BuzzScreen(
     totalCount: Int,
     isLoadingList: Boolean,
     isTestingBuzz: Boolean,
-    isBridgeLinked: Boolean,
+    isBridgeReady: Boolean,
+    bridgeStatusMessage: String,
     onSaveBuzz: (
         id: Long,
         title: String,
@@ -719,8 +720,8 @@ fun BuzzScreen(
                         FilledTonalButton(
                             onClick = {
                                 val err = when {
-                                    !isBridgeLinked ->
-                                        "Gadgetbridge is unlinked. Link Bridge in Lab before testing notifications."
+                                    !isBridgeReady ->
+                                        bridgeStatusMessage
                                     InputValidator.containsUnsafeMarkup(title) ||
                                         InputValidator.containsUnsafeMarkup(description) ->
                                         "HTML tags, scripts, or unsafe links are not allowed. Please enter plain text."

@@ -111,6 +111,7 @@ private fun BuzzItApp(repository: BuzzRepository) {
     var permissions by remember { mutableStateOf(PermissionHelper.snapshot(context)) }
     var isBridgeBusy by remember { mutableStateOf(false) }
     var isBackupBusy by remember { mutableStateOf(false) }
+    var openNotifSettingsOnDeny by remember { mutableStateOf(false) }
 
     val bridgeStatus by repository.bridgeStatus.collectAsState()
     val pageItems by repository.pageItems.collectAsState()
@@ -141,8 +142,14 @@ private fun BuzzItApp(repository: BuzzRepository) {
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) {
+    ) { granted ->
         permissions = PermissionHelper.snapshot(context)
+        val shouldFallbackToSettings = openNotifSettingsOnDeny
+        openNotifSettingsOnDeny = false
+        if (shouldFallbackToSettings && !granted) {
+            val opened = PermissionHelper.openNotificationSettings(context)
+            if (!opened) showMessage("Open Android Settings → Apps → buzzit → Notifications.")
+        }
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -211,14 +218,17 @@ private fun BuzzItApp(repository: BuzzRepository) {
         vibInt: VibrationIntensity,
         persistTemplate: Boolean = false
     ) {
-        if (!bridgeStatus.isLinked) {
-            showMessage("Gadgetbridge is unlinked. Link Bridge in Lab first.")
+        if (!bridgeStatus.isReadyToDeliver) {
+            showMessage(bridgeStatus.statusDetail)
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        if (bridgeStatus.phoneMirrorEnabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !PermissionHelper.hasNotificationPermission(context)
         ) {
+            openNotifSettingsOnDeny = true
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
         }
         scope.launch {
             isBridgeBusy = true
@@ -280,22 +290,25 @@ private fun BuzzItApp(repository: BuzzRepository) {
                         activeReminderCount = enabledCount,
                         isBusy = isBridgeBusy,
                         onTestNotificationClick = {
-                            if (!bridgeStatus.isLinked) {
-                                showMessage("Gadgetbridge is unlinked. Link Bridge first to send notifications.")
+                            if (!bridgeStatus.isReadyToDeliver) {
+                                showMessage(bridgeStatus.statusDetail)
                             } else {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                if (bridgeStatus.phoneMirrorEnabled &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !PermissionHelper.hasNotificationPermission(context)
                                 ) {
+                                    openNotifSettingsOnDeny = true
                                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                                scope.launch {
-                                    isBridgeBusy = true
-                                    try {
-                                        repository.sendSavedHomeTestNotification()
-                                            .onSuccess { showMessage(it) }
-                                            .onFailure { showMessage(it.message ?: "Test notification failed.") }
-                                    } finally {
-                                        isBridgeBusy = false
+                                } else {
+                                    scope.launch {
+                                        isBridgeBusy = true
+                                        try {
+                                            repository.sendSavedHomeTestNotification()
+                                                .onSuccess { showMessage(it) }
+                                                .onFailure { showMessage(it.message ?: "Test notification failed.") }
+                                        } finally {
+                                            isBridgeBusy = false
+                                        }
                                     }
                                 }
                             }
@@ -327,11 +340,14 @@ private fun BuzzItApp(repository: BuzzRepository) {
                         totalCount = totalCount,
                         isLoadingList = isLoadingList,
                         isTestingBuzz = isBridgeBusy,
-                        isBridgeLinked = bridgeStatus.isLinked,
+                        isBridgeReady = bridgeStatus.isReadyToDeliver,
+                        bridgeStatusMessage = bridgeStatus.statusDetail,
                         onSaveBuzz = { id, title, desc, remEnabled, schedType, h, m, dMillis, dMask, vibEnabled, vibInt, onDone ->
-                            if (remEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            if (remEnabled && bridgeStatus.phoneMirrorEnabled &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                 !PermissionHelper.hasNotificationPermission(context)
                             ) {
+                                openNotifSettingsOnDeny = false
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                             scope.launch {
@@ -408,6 +424,13 @@ private fun BuzzItApp(repository: BuzzRepository) {
                             val err = repository.openGadgetbridge()
                             if (err != null) showMessage(err)
                         },
+                        onPhoneMirrorToggle = { enabled ->
+                            scope.launch {
+                                repository.setPhoneMirrorEnabled(enabled)
+                                    .onSuccess { showMessage(it) }
+                                    .onFailure { showMessage(it.message ?: "Could not update Phone Mirror setting.") }
+                            }
+                        },
                         onIntentModeChange = { mode ->
                             scope.launch {
                                 repository.setIntentMode(mode)
@@ -461,21 +484,25 @@ private fun BuzzItApp(repository: BuzzRepository) {
                         onDynamicColorChange = { repository.setDynamicColor(it) },
                         onManageNotificationsClick = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                !PermissionHelper.hasNotificationPermission(context)
+                                !PermissionHelper.hasRuntimeNotificationPermission(context)
                             ) {
+                                openNotifSettingsOnDeny = true
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
-                                PermissionHelper.openNotificationSettings(context)
+                                val opened = PermissionHelper.openNotificationSettings(context)
+                                if (!opened) showMessage("Open Android Settings → Apps → buzzit → Notifications.")
                             }
                         },
                         onManageExactAlarmsClick = {
-                            PermissionHelper.openExactAlarmSettings(context)
+                            val opened = PermissionHelper.openExactAlarmSettings(context)
+                            if (!opened) showMessage("Open Android Settings → Apps → buzzit → Alarms & reminders.")
                         },
                         onManageBatteryOptimizationClick = {
-                            PermissionHelper.openBatteryOptimizationSettings(context)
+                            val opened = PermissionHelper.openBatteryOptimizationSettings(context)
+                            if (!opened) showMessage("Open Android Settings → Apps → buzzit → Battery.")
                         },
                         onExportBackupClick = {
-                            exportBackupLauncher.launch("buzzit-backup-v2.json")
+                            exportBackupLauncher.launch("buzzit-backup-v3.json")
                         },
                         onRestoreBackupClick = {
                             restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))

@@ -23,6 +23,7 @@ object BackupManager {
     private const val APP_IDENTIFIER = "buzzit"
     private const val FORMAT_VERSION_V1 = 1
     private const val FORMAT_VERSION_V2 = 2
+    private const val FORMAT_VERSION_V3 = 3
 
     fun createBackupJson(
         items: List<BuzzNotificationItem>,
@@ -52,6 +53,7 @@ object BackupManager {
         val cleanSettings = sanitizeSettings(settings)
         val settingsObj = JSONObject().apply {
             put("watchName", cleanSettings.watchName)
+            put("phoneMirrorEnabled", cleanSettings.phoneMirrorEnabled)
             put("intentMode", cleanSettings.intentMode.key)
             put("testTitle", cleanSettings.testTitle)
             put("testMessage", cleanSettings.testMessage)
@@ -63,10 +65,10 @@ object BackupManager {
             put("notifications", array)
             put("settings", settingsObj)
         }
-        val digestHex = sha256Hex(canonicalizeV2(items, cleanSettings))
+        val digestHex = sha256Hex(canonicalizeV3(items, cleanSettings))
         val envelope = JSONObject().apply {
             put("app", APP_IDENTIFIER)
-            put("formatVersion", FORMAT_VERSION_V2)
+            put("formatVersion", FORMAT_VERSION_V3)
             put("exportedAt", now)
             put("sha256", digestHex)
             put("payload", payload)
@@ -88,7 +90,7 @@ object BackupManager {
                 throw IllegalArgumentException("This file is not a valid buzzit backup.")
             }
             val version = root.optInt("formatVersion", -1)
-            if (version != FORMAT_VERSION_V1 && version != FORMAT_VERSION_V2) {
+            if (version != FORMAT_VERSION_V1 && version != FORMAT_VERSION_V2 && version != FORMAT_VERSION_V3) {
                 throw IllegalArgumentException("Unsupported backup version ($version).")
             }
             val expectedHash = root.optString("sha256", "").trim().lowercase()
@@ -138,14 +140,15 @@ object BackupManager {
                 )
             }
 
-            val restoredSettings: LabAppSettings? = if (version == FORMAT_VERSION_V2) {
+            val restoredSettings: LabAppSettings? = if (version >= FORMAT_VERSION_V2) {
                 val sObj = payload.optJSONObject("settings")
                     ?: throw IllegalArgumentException("Backup file is missing lab settings.")
                 sanitizeSettings(
                     LabAppSettings(
                         watchName = sObj.optString("watchName", LabAppSettings.DEFAULT_WATCH_NAME),
                         bridgeLinked = false,
-                        intentMode = GadgetbridgeIntentMode.fromKey(sObj.optString("intentMode", GadgetbridgeIntentMode.BOTH.key)),
+                        phoneMirrorEnabled = if (version >= FORMAT_VERSION_V3) sObj.optBoolean("phoneMirrorEnabled", false) else false,
+                        intentMode = GadgetbridgeIntentMode.fromKey(sObj.optString("intentMode", GadgetbridgeIntentMode.CUSTOM_INTENT.key)),
                         testTitle = sObj.optString("testTitle", LabAppSettings.DEFAULT_TEST_TITLE),
                         testMessage = sObj.optString("testMessage", LabAppSettings.DEFAULT_TEST_MESSAGE),
                         testVibrationEnabled = sObj.optBoolean("testVibrationEnabled", true),
@@ -158,10 +161,10 @@ object BackupManager {
                 null
             }
 
-            val actualHash = if (version == FORMAT_VERSION_V2 && restoredSettings != null) {
-                sha256Hex(canonicalizeV2(parsed, restoredSettings))
-            } else {
-                sha256Hex(canonicalizeV1(parsed))
+            val actualHash = when {
+                version == FORMAT_VERSION_V3 && restoredSettings != null -> sha256Hex(canonicalizeV3(parsed, restoredSettings))
+                version == FORMAT_VERSION_V2 && restoredSettings != null -> sha256Hex(canonicalizeV2(parsed, restoredSettings))
+                else -> sha256Hex(canonicalizeV1(parsed))
             }
 
             if (!MessageDigest.isEqual(
@@ -192,20 +195,7 @@ object BackupManager {
     private fun canonicalizeV1(items: List<BuzzNotificationItem>): String {
         val sb = StringBuilder(items.size * 96)
         sb.append("buzzit|v1|count=").append(items.size).append('|')
-        for (item in items) {
-            sb.append(item.title).append('\u001F')
-                .append(item.description).append('\u001F')
-                .append(if (item.reminderEnabled) '1' else '0').append('\u001F')
-                .append(item.scheduleType.key).append('\u001F')
-                .append(item.reminderHour).append('\u001F')
-                .append(item.reminderMinute).append('\u001F')
-                .append(item.reminderDateMillis ?: -1L).append('\u001F')
-                .append(item.reminderDaysMask and BuzzNotificationItem.ALL_DAYS_MASK).append('\u001F')
-                .append(if (item.vibrationEnabled) '1' else '0').append('\u001F')
-                .append(item.vibrationIntensity.key).append('\u001F')
-                .append(item.createdAt).append('\u001F')
-                .append(item.updatedAt).append('\u001E')
-        }
+        appendItems(sb, items)
         return sb.toString()
     }
 
@@ -219,6 +209,26 @@ object BackupManager {
             .append(if (settings.testVibrationEnabled) '1' else '0').append('\u001F')
             .append(settings.testVibrationIntensity.key).append('|')
             .append("count=").append(items.size).append('|')
+        appendItems(sb, items)
+        return sb.toString()
+    }
+
+    private fun canonicalizeV3(items: List<BuzzNotificationItem>, settings: LabAppSettings): String {
+        val sb = StringBuilder(items.size * 96 + 180)
+        sb.append("buzzit|v3|settings=")
+            .append(settings.watchName).append('\u001F')
+            .append(if (settings.phoneMirrorEnabled) '1' else '0').append('\u001F')
+            .append(settings.intentMode.key).append('\u001F')
+            .append(settings.testTitle).append('\u001F')
+            .append(settings.testMessage).append('\u001F')
+            .append(if (settings.testVibrationEnabled) '1' else '0').append('\u001F')
+            .append(settings.testVibrationIntensity.key).append('|')
+            .append("count=").append(items.size).append('|')
+        appendItems(sb, items)
+        return sb.toString()
+    }
+
+    private fun appendItems(sb: StringBuilder, items: List<BuzzNotificationItem>) {
         for (item in items) {
             sb.append(item.title).append('\u001F')
                 .append(item.description).append('\u001F')
@@ -233,7 +243,6 @@ object BackupManager {
                 .append(item.createdAt).append('\u001F')
                 .append(item.updatedAt).append('\u001E')
         }
-        return sb.toString()
     }
 
     private fun sha256Hex(input: String): String {

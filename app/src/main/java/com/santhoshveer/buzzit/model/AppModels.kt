@@ -18,7 +18,7 @@ enum class GadgetbridgeIntentMode(val key: String, val label: String, val subtit
     CUSTOM_INTENT(
         "custom",
         "Custom",
-        "Uses Gadgetbridge custom notification broadcast"
+        "Uses Gadgetbridge Debug Intent API (no phone notification needed)"
     ),
     PEBBLEKIT(
         "pebblekit",
@@ -28,12 +28,12 @@ enum class GadgetbridgeIntentMode(val key: String, val label: String, val subtit
     BOTH(
         "both",
         "Both",
-        "Sends both Custom & PebbleKit broadcasts for best reliability"
+        "Sends both Custom Debug & PebbleKit intents"
     );
 
     companion object {
         fun fromKey(key: String?): GadgetbridgeIntentMode =
-            entries.firstOrNull { it.key == key } ?: BOTH
+            entries.firstOrNull { it.key == key } ?: CUSTOM_INTENT
     }
 }
 
@@ -77,6 +77,7 @@ enum class VibrationIntensity(
 enum class BridgeConnectionState(val label: String) {
     NOT_INSTALLED("Not Installed"),
     UNLINKED("Unlinked"),
+    DISCONNECTED("Disconnected"),
     LINKED("Linked"),
     SENDING("Sending")
 }
@@ -93,7 +94,9 @@ data class DeliveryStats(
 data class LabAppSettings(
     val watchName: String = DEFAULT_WATCH_NAME,
     val bridgeLinked: Boolean = false,
-    val intentMode: GadgetbridgeIntentMode = GadgetbridgeIntentMode.BOTH,
+    val watchConnected: Boolean = true,
+    val phoneMirrorEnabled: Boolean = false,
+    val intentMode: GadgetbridgeIntentMode = GadgetbridgeIntentMode.CUSTOM_INTENT,
     val testTitle: String = DEFAULT_TEST_TITLE,
     val testMessage: String = DEFAULT_TEST_MESSAGE,
     val testVibrationEnabled: Boolean = true,
@@ -134,8 +137,12 @@ data class BridgeStatusSnapshot(
     val state: BridgeConnectionState = BridgeConnectionState.NOT_INSTALLED,
     val watchName: String = LabAppSettings.DEFAULT_WATCH_NAME,
     val gadgetbridgeInstalled: Boolean = false,
+    val gadgetbridgeRunning: Boolean = false,
+    val bluetoothEnabled: Boolean = true,
     val isLinked: Boolean = false,
-    val intentMode: GadgetbridgeIntentMode = GadgetbridgeIntentMode.BOTH,
+    val isReadyToDeliver: Boolean = false,
+    val phoneMirrorEnabled: Boolean = false,
+    val intentMode: GadgetbridgeIntentMode = GadgetbridgeIntentMode.CUSTOM_INTENT,
     val testTitle: String = LabAppSettings.DEFAULT_TEST_TITLE,
     val testMessage: String = LabAppSettings.DEFAULT_TEST_MESSAGE,
     val testVibrationEnabled: Boolean = true,

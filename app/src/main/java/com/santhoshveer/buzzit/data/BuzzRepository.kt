@@ -1,6 +1,11 @@
 package com.santhoshveer.buzzit.data
 
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.santhoshveer.buzzit.ble.GadgetbridgeBridge
 import com.santhoshveer.buzzit.model.BridgeConnectionState
 import com.santhoshveer.buzzit.model.BridgeStatusSnapshot
@@ -14,9 +19,11 @@ import com.santhoshveer.buzzit.notifications.BuzzReminderScheduler
 import com.santhoshveer.buzzit.notifications.NotificationHelper
 import com.santhoshveer.buzzit.notifications.PhoneHaptics
 import com.santhoshveer.buzzit.util.InputValidator
+import com.santhoshveer.buzzit.util.PermissionHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +41,7 @@ class BuzzRepository(context: Context) {
     private val db = BuzzDatabase(appContext)
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val actionMutex = Mutex()
+    private var receiverRegistered = false
 
     private val _themeMode = MutableStateFlow(ThemeMode.fromKey(prefs.getString(KEY_THEME, ThemeMode.SYSTEM.key)))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -59,12 +67,59 @@ class BuzzRepository(context: Context) {
     private val _isLoadingList = MutableStateFlow(false)
     val isLoadingList: StateFlow<Boolean> = _isLoadingList.asStateFlow()
 
+    private val connectionEventReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            repoScope.launch {
+                actionMutex.withLock {
+                    val current = db.getAppSettings()
+                    when (action) {
+                        GadgetbridgeBridge.ACTION_BLUETOOTH_CONNECTED -> {
+                            db.saveAppSettings(current.copy(watchConnected = true))
+                        }
+                        GadgetbridgeBridge.ACTION_BLUETOOTH_DISCONNECTED,
+                        GadgetbridgeBridge.ACTION_BLUETOOTH_DISCONNECT -> {
+                            db.saveAppSettings(current.copy(watchConnected = false))
+                        }
+                        BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                            val btState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                            if (btState == BluetoothAdapter.STATE_OFF || btState == BluetoothAdapter.STATE_TURNING_OFF) {
+                                db.saveAppSettings(current.copy(watchConnected = false))
+                            }
+                        }
+                    }
+                    syncBridgeStatusInternal()
+                }
+            }
+        }
+    }
+
     init {
+        registerConnectionMonitor()
         repoScope.launch {
             migrateLegacyStorageToDatabase()
             syncBridgeStatusInternal()
             loadPage(0)
             BuzzReminderScheduler.syncNextAlarm(appContext)
+        }
+    }
+
+    private fun registerConnectionMonitor() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(GadgetbridgeBridge.ACTION_BLUETOOTH_CONNECTED)
+            addAction(GadgetbridgeBridge.ACTION_BLUETOOTH_DISCONNECTED)
+            addAction(GadgetbridgeBridge.ACTION_BLUETOOTH_DISCONNECT)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                connectionEventReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            receiverRegistered = true
         }
     }
 
@@ -106,38 +161,72 @@ class BuzzRepository(context: Context) {
 
     fun refreshBridgeStatusAsync() {
         repoScope.launch {
-            syncBridgeStatusInternal()
+            actionMutex.withLock {
+                syncBridgeStatusInternal()
+            }
         }
     }
 
     private fun syncBridgeStatusInternal() {
-        val installed = GadgetbridgeBridge.isInstalled(appContext)
+        val health = GadgetbridgeBridge.inspectHealth(appContext)
         var settings = db.getAppSettings()
 
-        if (!installed && settings.bridgeLinked) {
-            settings = db.saveAppSettings(settings.copy(bridgeLinked = false))
+        if (!health.installed && settings.bridgeLinked) {
+            settings = db.saveAppSettings(settings.copy(bridgeLinked = false, watchConnected = false))
         }
 
         val stats = db.getDeliveryStats()
-        val linked = installed && settings.bridgeLinked
 
-        val state = when {
-            !installed -> BridgeConnectionState.NOT_INSTALLED
-            linked -> BridgeConnectionState.LINKED
-            else -> BridgeConnectionState.UNLINKED
-        }
-        val detail = when (state) {
-            BridgeConnectionState.NOT_INSTALLED -> "Install Gadgetbridge to link and send custom watch alerts."
-            BridgeConnectionState.UNLINKED -> "Unlinked. Tap Link Bridge in Lab before sending notifications."
-            BridgeConnectionState.LINKED -> "Linked via Gadgetbridge (${settings.intentMode.label} intent)."
-            BridgeConnectionState.SENDING -> "Sending notification to Gadgetbridge…"
+        val state: BridgeConnectionState
+        val detail: String
+        val readyToDeliver: Boolean
+
+        when {
+            !health.installed -> {
+                state = BridgeConnectionState.NOT_INSTALLED
+                detail = "Install Gadgetbridge to link and send custom watch alerts."
+                readyToDeliver = false
+            }
+            !settings.bridgeLinked -> {
+                state = BridgeConnectionState.UNLINKED
+                detail = "Unlinked. Tap Link Bridge in Lab before sending notifications."
+                readyToDeliver = false
+            }
+            !health.bluetoothEnabled -> {
+                state = BridgeConnectionState.DISCONNECTED
+                detail = "Bluetooth is turned off. Turn on Bluetooth and reconnect in Gadgetbridge."
+                readyToDeliver = settings.phoneMirrorEnabled
+            }
+            !health.running -> {
+                state = BridgeConnectionState.DISCONNECTED
+                detail = "Gadgetbridge is closed. Open Gadgetbridge and reconnect your watch."
+                readyToDeliver = settings.phoneMirrorEnabled
+            }
+            !settings.watchConnected -> {
+                state = BridgeConnectionState.DISCONNECTED
+                detail = "Watch disconnected in Gadgetbridge. Reconnect your watch and tap Link Bridge."
+                readyToDeliver = settings.phoneMirrorEnabled
+            }
+            else -> {
+                state = BridgeConnectionState.LINKED
+                detail = if (settings.phoneMirrorEnabled) {
+                    "Linked • Sending phone notifications via buzzit."
+                } else {
+                    "Linked • Sending directly via Gadgetbridge (${settings.intentMode.label} intent)."
+                }
+                readyToDeliver = true
+            }
         }
 
         _bridgeStatus.value = BridgeStatusSnapshot(
             state = state,
             watchName = settings.watchName,
-            gadgetbridgeInstalled = installed,
-            isLinked = linked,
+            gadgetbridgeInstalled = health.installed,
+            gadgetbridgeRunning = health.running,
+            bluetoothEnabled = health.bluetoothEnabled,
+            isLinked = health.installed && settings.bridgeLinked,
+            isReadyToDeliver = readyToDeliver,
+            phoneMirrorEnabled = settings.phoneMirrorEnabled,
             intentMode = settings.intentMode,
             testTitle = settings.testTitle,
             testMessage = settings.testMessage,
@@ -159,6 +248,21 @@ class BuzzRepository(context: Context) {
     fun setDynamicColor(enabled: Boolean) {
         _dynamicColor.value = enabled
         prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
+    }
+
+    suspend fun setPhoneMirrorEnabled(enabled: Boolean): Result<String> = withContext(Dispatchers.IO) {
+        actionMutex.withLock {
+            runCatching {
+                val current = db.getAppSettings()
+                db.saveAppSettings(current.copy(phoneMirrorEnabled = enabled))
+                syncBridgeStatusInternal()
+                if (enabled) {
+                    "Phone Mirror enabled — alerts will send as phone notifications via buzzit."
+                } else {
+                    "Phone Mirror disabled — alerts will send directly via Gadgetbridge Intent API."
+                }
+            }
+        }
     }
 
     suspend fun setIntentMode(mode: GadgetbridgeIntentMode): Result<Unit> = withContext(Dispatchers.IO) {
@@ -249,12 +353,26 @@ class BuzzRepository(context: Context) {
 
     suspend fun linkBridge(): Result<String> = withContext(Dispatchers.IO) {
         actionMutex.withLock {
-            if (!GadgetbridgeBridge.isInstalled(appContext)) {
+            val health = GadgetbridgeBridge.inspectHealth(appContext)
+            if (!health.installed) {
                 syncBridgeStatusInternal()
                 return@withLock Result.failure(
                     IllegalStateException("Gadgetbridge is not installed on this device.")
                 )
             }
+            if (!health.bluetoothEnabled) {
+                syncBridgeStatusInternal()
+                return@withLock Result.failure(
+                    IllegalStateException("Bluetooth is turned off. Turn on Bluetooth first.")
+                )
+            }
+            if (!health.running) {
+                syncBridgeStatusInternal()
+                return@withLock Result.failure(
+                    IllegalStateException("Gadgetbridge is closed. Open Gadgetbridge first, then tap Link Bridge.")
+                )
+            }
+
             _bridgeStatus.update {
                 it.copy(
                     state = BridgeConnectionState.SENDING,
@@ -265,7 +383,7 @@ class BuzzRepository(context: Context) {
             delay(200L)
             if (res.isSuccess) {
                 val current = db.getAppSettings()
-                db.saveAppSettings(current.copy(bridgeLinked = true))
+                db.saveAppSettings(current.copy(bridgeLinked = true, watchConnected = true))
                 syncBridgeStatusInternal()
                 Result.success("Gadgetbridge bridge linked.")
             } else {
@@ -319,7 +437,7 @@ class BuzzRepository(context: Context) {
             .ifEmpty { if (persistAsLabTestTemplate) LabAppSettings.DEFAULT_TEST_MESSAGE else cleanTitle }
 
         actionMutex.withLock {
-            val installed = GadgetbridgeBridge.isInstalled(appContext)
+            val health = GadgetbridgeBridge.inspectHealth(appContext)
             var settings = db.getAppSettings()
 
             if (persistAsLabTestTemplate) {
@@ -333,9 +451,9 @@ class BuzzRepository(context: Context) {
                 )
             }
 
-            if (!installed) {
+            if (!health.installed) {
                 if (settings.bridgeLinked) {
-                    db.saveAppSettings(settings.copy(bridgeLinked = false))
+                    db.saveAppSettings(settings.copy(bridgeLinked = false, watchConnected = false))
                 }
                 syncBridgeStatusInternal()
                 return@withLock Result.failure(
@@ -350,54 +468,112 @@ class BuzzRepository(context: Context) {
                 )
             }
 
-            _bridgeStatus.update {
-                it.copy(
-                    state = BridgeConnectionState.SENDING,
-                    statusDetail = "Dispatching notification…"
+            if (settings.phoneMirrorEnabled) {
+                if (!PermissionHelper.hasNotificationPermission(appContext)) {
+                    syncBridgeStatusInternal()
+                    return@withLock Result.failure(
+                        IllegalStateException("Notifications are disabled. Allow Notifications in About to use Phone Mirror.")
+                    )
+                }
+
+                _bridgeStatus.update {
+                    it.copy(
+                        state = BridgeConnectionState.SENDING,
+                        statusDetail = "Sending phone notification via buzzit…"
+                    )
+                }
+
+                val postedPhone = NotificationHelper.postBuzzNotification(
+                    context = appContext,
+                    notificationId = (29000 + (System.currentTimeMillis() % 900L)).toInt(),
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    vibrationEnabled = vibrationEnabled,
+                    intensity = intensity,
+                    triggerHapticsDirectly = false
                 )
-            }
 
-            val gbResult = GadgetbridgeBridge.sendNotification(
-                context = appContext,
-                title = cleanTitle,
-                description = cleanDesc,
-                mode = settings.intentMode
-            )
+                if (vibrationEnabled) {
+                    delay(80L)
+                    PhoneHaptics.vibrate(appContext, intensity)
+                } else {
+                    delay(140L)
+                }
 
-            val postedPhone = NotificationHelper.postBuzzNotification(
-                context = appContext,
-                notificationId = (29000 + (System.currentTimeMillis() % 900L)).toInt(),
-                title = cleanTitle,
-                description = cleanDesc,
-                vibrationEnabled = vibrationEnabled,
-                intensity = intensity,
-                triggerHapticsDirectly = false
-            )
-
-            if (vibrationEnabled) {
-                delay(80L)
-                PhoneHaptics.vibrate(appContext, intensity)
+                if (postedPhone) {
+                    db.recordDelivery(
+                        totalDelta = 1,
+                        watchDelta = 0,
+                        phoneDelta = 1,
+                        timestampMillis = System.currentTimeMillis()
+                    )
+                    syncBridgeStatusInternal()
+                    val vibNote = if (vibrationEnabled) " • ${intensity.label} buzz" else ""
+                    return@withLock Result.success("Phone notification sent via buzzit$vibNote")
+                } else {
+                    syncBridgeStatusInternal()
+                    return@withLock Result.failure(
+                        IllegalStateException("Could not post phone notification. Check notification permission in About.")
+                    )
+                }
             } else {
-                delay(140L)
-            }
+                if (!health.bluetoothEnabled) {
+                    syncBridgeStatusInternal()
+                    return@withLock Result.failure(
+                        IllegalStateException("Bluetooth is turned off. Turn on Bluetooth and reconnect in Gadgetbridge.")
+                    )
+                }
+                if (!health.running) {
+                    syncBridgeStatusInternal()
+                    return@withLock Result.failure(
+                        IllegalStateException("Gadgetbridge is closed. Open Gadgetbridge and reconnect your watch.")
+                    )
+                }
+                if (!settings.watchConnected) {
+                    syncBridgeStatusInternal()
+                    return@withLock Result.failure(
+                        IllegalStateException("Watch disconnected in Gadgetbridge. Reconnect your watch and tap Link Bridge.")
+                    )
+                }
 
-            val now = System.currentTimeMillis()
-            if (gbResult.isSuccess || postedPhone) {
-                db.recordDelivery(
-                    totalDelta = 1,
-                    watchDelta = if (gbResult.isSuccess) 1 else 0,
-                    phoneDelta = if (postedPhone) 1 else 0,
-                    timestampMillis = now
+                _bridgeStatus.update {
+                    it.copy(
+                        state = BridgeConnectionState.SENDING,
+                        statusDetail = "Sending via Gadgetbridge Intent API…"
+                    )
+                }
+
+                val gbResult = GadgetbridgeBridge.sendNotification(
+                    context = appContext,
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    mode = settings.intentMode
                 )
-                syncBridgeStatusInternal()
-                val vibNote = if (vibrationEnabled) " • ${intensity.label} buzz" else ""
-                Result.success("Sent to ${settings.watchName}$vibNote")
-            } else {
-                syncBridgeStatusInternal()
-                Result.failure(
-                    gbResult.exceptionOrNull()
-                        ?: IllegalStateException("Enable Notifications in About to deliver alerts.")
-                )
+
+                if (vibrationEnabled && gbResult.isSuccess) {
+                    delay(60L)
+                    PhoneHaptics.vibrate(appContext, intensity)
+                } else {
+                    delay(140L)
+                }
+
+                if (gbResult.isSuccess) {
+                    db.recordDelivery(
+                        totalDelta = 1,
+                        watchDelta = 1,
+                        phoneDelta = 0,
+                        timestampMillis = System.currentTimeMillis()
+                    )
+                    syncBridgeStatusInternal()
+                    val vibNote = if (vibrationEnabled) " • ${intensity.label} buzz" else ""
+                    return@withLock Result.success("Sent to ${settings.watchName} via Gadgetbridge Intent$vibNote")
+                } else {
+                    syncBridgeStatusInternal()
+                    return@withLock Result.failure(
+                        gbResult.exceptionOrNull()
+                            ?: IllegalStateException("Failed to send Gadgetbridge intent.")
+                    )
+                }
             }
         }
     }
@@ -545,6 +721,11 @@ class BuzzRepository(context: Context) {
     }
 
     fun release() {
+        if (receiverRegistered) {
+            runCatching { appContext.unregisterReceiver(connectionEventReceiver) }
+            receiverRegistered = false
+        }
+        repoScope.cancel()
         runCatching { db.close() }
     }
 

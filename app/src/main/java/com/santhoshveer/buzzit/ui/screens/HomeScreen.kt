@@ -72,19 +72,22 @@ fun HomeScreen(
     onOpenAboutClick: () -> Unit
 ) {
     val isSending = isBusy || bridgeStatus.state == BridgeConnectionState.SENDING
-    val isLinked = bridgeStatus.isLinked && bridgeStatus.state == BridgeConnectionState.LINKED
+    val isReady = bridgeStatus.isReadyToDeliver
+    val isDisconnected = bridgeStatus.state == BridgeConnectionState.DISCONNECTED
     val isInstalled = bridgeStatus.gadgetbridgeInstalled
 
     val statusContainerColor = when (bridgeStatus.state) {
         BridgeConnectionState.LINKED -> MaterialTheme.colorScheme.primaryContainer
         BridgeConnectionState.UNLINKED -> MaterialTheme.colorScheme.surfaceContainerHigh
         BridgeConnectionState.SENDING -> MaterialTheme.colorScheme.tertiaryContainer
+        BridgeConnectionState.DISCONNECTED,
         BridgeConnectionState.NOT_INSTALLED -> MaterialTheme.colorScheme.errorContainer
     }
     val statusContentColor = when (bridgeStatus.state) {
         BridgeConnectionState.LINKED -> MaterialTheme.colorScheme.onPrimaryContainer
         BridgeConnectionState.UNLINKED -> MaterialTheme.colorScheme.onSurfaceVariant
         BridgeConnectionState.SENDING -> MaterialTheme.colorScheme.onTertiaryContainer
+        BridgeConnectionState.DISCONNECTED,
         BridgeConnectionState.NOT_INSTALLED -> MaterialTheme.colorScheme.onErrorContainer
     }
 
@@ -213,7 +216,7 @@ fun HomeScreen(
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                                         ) {
                                             Text(
-                                                text = bridgeStatus.intentMode.label,
+                                                text = if (bridgeStatus.phoneMirrorEnabled) "Phone Mirror" else bridgeStatus.intentMode.label,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -232,6 +235,7 @@ fun HomeScreen(
                                             Icon(
                                                 imageVector = when (bridgeStatus.state) {
                                                     BridgeConnectionState.LINKED -> Icons.Rounded.CheckCircle
+                                                    BridgeConnectionState.DISCONNECTED,
                                                     BridgeConnectionState.NOT_INSTALLED -> Icons.Rounded.ErrorOutline
                                                     else -> Icons.Rounded.LinkOff
                                                 },
@@ -275,7 +279,7 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (isLinked) {
+                                if (isReady) {
                                     Button(
                                         onClick = onTestNotificationClick,
                                         enabled = !isSending,
@@ -314,19 +318,32 @@ fun HomeScreen(
                                     }
                                 } else {
                                     Button(
-                                        onClick = if (isInstalled) onLinkBridgeClick else onOpenLabClick,
+                                        onClick = when {
+                                            !isInstalled -> onOpenLabClick
+                                            isDisconnected && !bridgeStatus.gadgetbridgeRunning -> onOpenGadgetbridgeClick
+                                            else -> onLinkBridgeClick
+                                        },
                                         enabled = !isSending,
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(16.dp)
                                     ) {
                                         Icon(
-                                            imageVector = if (isInstalled) Icons.Rounded.Link else Icons.Rounded.Science,
+                                            imageVector = when {
+                                                !isInstalled -> Icons.Rounded.Science
+                                                isDisconnected && !bridgeStatus.gadgetbridgeRunning -> Icons.AutoMirrored.Rounded.OpenInNew
+                                                else -> Icons.Rounded.Link
+                                            },
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = if (isInstalled) "Link Bridge" else "Open Lab",
+                                            text = when {
+                                                !isInstalled -> "Open Lab"
+                                                isDisconnected && !bridgeStatus.gadgetbridgeRunning -> "Open Gadgetbridge"
+                                                isDisconnected -> "Reconnect"
+                                                else -> "Link Bridge"
+                                            },
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )

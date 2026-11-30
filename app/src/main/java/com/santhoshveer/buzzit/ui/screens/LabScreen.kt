@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Watch
@@ -78,6 +80,7 @@ fun LabScreen(
     onLinkBridge: () -> Unit,
     onUnlinkBridge: () -> Unit,
     onOpenGadgetbridge: () -> Unit,
+    onPhoneMirrorToggle: (Boolean) -> Unit,
     onIntentModeChange: (GadgetbridgeIntentMode) -> Unit,
     onSaveWatchName: (String, (String?) -> Unit) -> Unit,
     onSaveTestConfig: (String, String, Boolean, VibrationIntensity, (String?) -> Unit) -> Unit,
@@ -113,7 +116,9 @@ fun LabScreen(
 
     val selectedIntensity = VibrationIntensity.fromKey(testVibrationKey)
     val isSending = isBusy || bridgeStatus.state == BridgeConnectionState.SENDING
-    val isLinked = bridgeStatus.isLinked && bridgeStatus.state == BridgeConnectionState.LINKED
+    val isLinked = bridgeStatus.state == BridgeConnectionState.LINKED
+    val isDisconnected = bridgeStatus.state == BridgeConnectionState.DISCONNECTED
+    val isReady = bridgeStatus.isReadyToDeliver
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -128,7 +133,7 @@ fun LabScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Manage your Gadgetbridge link and saved test alerts",
+                    text = "Manage your Gadgetbridge link, delivery mode, and test alerts",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -175,12 +180,12 @@ fun LabScreen(
                     }
 
                     val bannerBg = when {
-                        !bridgeStatus.gadgetbridgeInstalled -> MaterialTheme.colorScheme.errorContainer
+                        !bridgeStatus.gadgetbridgeInstalled || isDisconnected -> MaterialTheme.colorScheme.errorContainer
                         isLinked -> MaterialTheme.colorScheme.primaryContainer
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh
                     }
                     val bannerFg = when {
-                        !bridgeStatus.gadgetbridgeInstalled -> MaterialTheme.colorScheme.onErrorContainer
+                        !bridgeStatus.gadgetbridgeInstalled || isDisconnected -> MaterialTheme.colorScheme.onErrorContainer
                         isLinked -> MaterialTheme.colorScheme.onPrimaryContainer
                         else -> MaterialTheme.colorScheme.onSurface
                     }
@@ -198,7 +203,7 @@ fun LabScreen(
                         ) {
                             Icon(
                                 imageVector = when {
-                                    !bridgeStatus.gadgetbridgeInstalled -> Icons.Rounded.ErrorOutline
+                                    !bridgeStatus.gadgetbridgeInstalled || isDisconnected -> Icons.Rounded.ErrorOutline
                                     isLinked -> Icons.Rounded.CheckCircle
                                     else -> Icons.Rounded.LinkOff
                                 },
@@ -209,6 +214,7 @@ fun LabScreen(
                                 Text(
                                     text = when {
                                         !bridgeStatus.gadgetbridgeInstalled -> "Gadgetbridge Not Found"
+                                        isDisconnected -> "Gadgetbridge Disconnected"
                                         isLinked -> "Bridge Linked"
                                         else -> "Bridge Unlinked"
                                     },
@@ -255,7 +261,7 @@ fun LabScreen(
                             ) {
                                 Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Link Bridge")
+                                Text(if (isDisconnected) "Reconnect" else "Link Bridge")
                             }
                         }
 
@@ -271,45 +277,93 @@ fun LabScreen(
                         }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bolt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Notification Intent Method",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Smartphone,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Phone Mirror Notification",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (bridgeStatus.phoneMirrorEnabled) {
+                                            "Enabled: sends local phone notification via buzzit."
+                                        } else {
+                                            "Disabled: sends directly to watch via Gadgetbridge Intent API (no phone notification)."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = bridgeStatus.phoneMirrorEnabled,
+                                onCheckedChange = onPhoneMirrorToggle
                             )
                         }
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            GadgetbridgeIntentMode.entries.forEachIndexed { idx, mode ->
-                                SegmentedButton(
-                                    selected = bridgeStatus.intentMode == mode,
-                                    onClick = { onIntentModeChange(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(idx, GadgetbridgeIntentMode.entries.size),
-                                    label = {
-                                        Text(
-                                            text = mode.label,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                    }
+
+                    AnimatedVisibility(visible = !bridgeStatus.phoneMirrorEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bolt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Gadgetbridge Intent Method",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                GadgetbridgeIntentMode.entries.forEachIndexed { idx, mode ->
+                                    SegmentedButton(
+                                        selected = bridgeStatus.intentMode == mode,
+                                        onClick = { onIntentModeChange(mode) },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, GadgetbridgeIntentMode.entries.size),
+                                        label = {
+                                            Text(
+                                                text = mode.label,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = bridgeStatus.intentMode.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Text(
-                            text = bridgeStatus.intentMode.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
@@ -487,7 +541,7 @@ fun LabScreen(
                         }
                     }
 
-                    if (!isLinked) {
+                    if (!isReady) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer
@@ -506,7 +560,7 @@ fun LabScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Link Bridge above to send test notifications and Buzz Now alerts. You can still edit and save your custom test text here.",
+                                    text = bridgeStatus.statusDetail,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
@@ -563,7 +617,7 @@ fun LabScreen(
                                     onSendCustomTest(testTitle, testMessage, testVibrationEnabled, selectedIntensity)
                                 }
                             },
-                            enabled = !isSending && isLinked,
+                            enabled = !isSending && isReady,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp)
                         ) {
@@ -594,30 +648,69 @@ fun LabScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Quick Setup & Checklist",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Code,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "How to Enable Debug Intent API",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Watch Alerts Without Phone Notifications",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "1. Open Gadgetbridge and tap the sidebar menu.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "2. Go to Settings → Developer options → Intent API.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "3. Toggle ON \"Allow Debug Commands\" (and optionally \"Bluetooth Intent API\" for live connect/disconnect detection).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
                     ChecklistRow(
                         icon = Icons.Rounded.Watch,
-                        title = "1. Connect your watch in Gadgetbridge",
-                        subtitle = "Keep your watch paired in Gadgetbridge and grant Gadgetbridge Android Notification Access."
+                        title = "Keep Watch Connected in Gadgetbridge",
+                        subtitle = "Make sure Bluetooth is on and Gadgetbridge stays open in the background."
+                    )
+                    ChecklistRow(
+                        icon = Icons.Rounded.Smartphone,
+                        title = "Choose Direct Intent or Phone Mirror",
+                        subtitle = "Keep Phone Mirror OFF to buzz your watch via Gadgetbridge Intent API without phone notifications, or turn it ON to post phone alerts via buzzit."
                     )
                     ChecklistRow(
                         icon = Icons.Rounded.NotificationsActive,
-                        title = "2. Allow buzzit & Screen-On Alerts",
-                        subtitle = "In Gadgetbridge Settings → Notification settings, make sure buzzit is allowed (not blacklisted) and turn on 'Send notifications when screen is on' so tests appear while your phone is awake."
-                    )
-                    ChecklistRow(
-                        icon = Icons.Rounded.Settings,
-                        title = "3. Enable Gadgetbridge Intent API",
-                        subtitle = "In Gadgetbridge Settings, enable 'Bluetooth Intent API' for linking and 'PebbleKit' / 'Debug Commands' for direct watch alerts."
-                    )
-                    ChecklistRow(
-                        icon = Icons.Rounded.Link,
-                        title = "4. Tap Link Bridge & Send Test",
-                        subtitle = "Notifications and Buzz Now alerts stay locked while unlinked. Tap Link Bridge above, then send a test alert to confirm delivery."
+                        title = "Link Bridge & Verify",
+                        subtitle = "Tap Link Bridge above, then press Send Test to verify your watch receives the alert."
                     )
                 }
             }

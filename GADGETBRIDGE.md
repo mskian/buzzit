@@ -1,12 +1,10 @@
 # Gadgetbridge Setup Guide for buzzit
 
-`buzzit` delivers watch notifications through [Gadgetbridge](https://gadgetbridge.org/) without requesting Bluetooth permissions or competing for your watch connection.
+`buzzit` delivers watch notifications directly through [Gadgetbridge](https://gadgetbridge.org/) using Gadgetbridge's Intent API — without needing phone notifications or Bluetooth permissions.
 
 Official Gadgetbridge references:
-* [Gadgetbridge Notifications Guide](https://gadgetbridge.org/basics/features/notifications/)
 * [Gadgetbridge Automation Intents Reference](https://gadgetbridge.org/internals/automations/intents/)
-
----
+* [Gadgetbridge Notifications Guide](https://gadgetbridge.org/basics/features/notifications/)
 
 ## Supported Gadgetbridge Builds
 
@@ -19,42 +17,30 @@ Official Gadgetbridge references:
 
 ---
 
-## Step-by-Step Setup
+## 1. Enable Custom Debug Notifications (Direct Watch Alerts Without Phone Notifications)
 
-### 1. Pair & Connect Your Watch in Gadgetbridge
-1. Open **Gadgetbridge** and verify your watch (e.g., **Redmi Watch 5 Lite**) is connected.
-2. Confirm Android **Notification Access** is enabled for Gadgetbridge in Android Settings.
-
-### 2. Configure Gadgetbridge Notification Settings
-Open **Gadgetbridge → Settings → Notification settings**:
-1. **App Notifications / Blacklist:** Make sure **buzzit** is **allowed** (not blacklisted).
-2. **Send notifications when screen is on:** Turn this **ON** if you want test notifications from `buzzit` to vibrate your watch immediately while your phone screen is awake.
-3. **Do Not Disturb / Quiet Hours:** Check that Gadgetbridge is not muted during your test window.
-
-### 3. Enable Gadgetbridge Intents (For Direct Broadcasts)
-In **Gadgetbridge → Settings**:
-* Enable **Bluetooth Intent API** (allows `buzzit`'s **Link Bridge** action to request a watch reconnect via `nodomain.freeyourgadget.gadgetbridge.BLUETOOTH_CONNECT`).
-* Enable **PebbleKit** notifications (supports `com.getpebble.action.SEND_NOTIFICATION` with `PEBBLE_ALERT`).
-* Optionally enable **Allow Debug Commands** under Gadgetbridge Developer / Debug settings (supports `nodomain.freeyourgadget.gadgetbridge.command.DEBUG_SEND_NOTIFICATION`).
-
-### 4. Link Bridge in buzzit
-1. Open **buzzit → Lab**.
-2. Confirm the status card shows **Gadgetbridge Detected**.
-3. Tap **Link Bridge**.
-4. Choose your **Notification Intent Method**:
-   * **Custom:** Sends Gadgetbridge's `DEBUG_SEND_NOTIFICATION` broadcast (`type=GENERIC_SMS`, `sender`, `subject`, `title`, `body`).
-   * **PebbleKit:** Sends `com.getpebble.action.SEND_NOTIFICATION` (`messageType=PEBBLE_ALERT`, `sender=buzzit`, `notificationData`).
-   * **Both (Recommended):** Dispatches both broadcasts alongside `buzzit`'s local Android notification for maximum watch compatibility.
-5. Tap **Send Test** to confirm delivery to your watch.
+1. Open **Gadgetbridge** and tap the **sidebar menu**.
+2. Go to **Settings → Developer options → Intent API**.
+3. Toggle **ON** **Allow Debug Commands**.
+4. In the same **Intent API** screen, toggle **ON** **Bluetooth Intent API** so `buzzit` can link and detect watch connect/disconnect events.
 
 ---
 
-## Link / Unlink Behavior
+## 2. Choose Delivery Mode in buzzit Lab
 
-* **Linked:** `buzzit` dispatches scheduled alerts, **Buzz Now**, **Home Test Notification**, and **Lab Send Test** to Gadgetbridge and posts local alerts.
-* **Unlinked:** All notification dispatches and test triggers are blocked until you tap **Link Bridge** again. You can still edit and save alert schedules and custom test text while unlinked.
+Open **buzzit → Lab**:
+* **Phone Mirror Notification OFF (Default):** Sends alerts straight to your watch via Gadgetbridge's Intent API (`Custom` / `PebbleKit` / `Both`) without showing phone notifications.
+* **Phone Mirror Notification ON:** Posts standard local phone notifications via `buzzit` (useful if you want phone notifications or Gadgetbridge's Notification Access listener to forward them).
 
 ---
+
+## 3. Connection Status Detection
+
+`buzzit` monitors Gadgetbridge availability and connection health automatically:
+* Detects if Gadgetbridge is uninstalled or disabled.
+* Detects if Gadgetbridge has been force-stopped / closed (`FLAG_STOPPED`).
+* Detects if phone Bluetooth is turned off.
+* Listens for live `BLUETOOTH_CONNECTED` and `BLUETOOTH_DISCONNECTED` broadcasts from Gadgetbridge.
 
 ## Xiaomi / HyperOS Tips
 
@@ -75,3 +61,5 @@ To ensure scheduled alerts fire on time when the screen is off:
 | Watch doesn't vibrate while testing with screen unlocked | Enable **Send notifications when screen is on** in Gadgetbridge Notification settings. |
 | **Test Notification** says Bridge is unlinked | Open **Lab** (or **Home**) and tap **Link Bridge**. |
 | Scheduled reminders arrive slightly late | Open **About → Permissions & Reliability** and enable **Alarms & Reminders** and **Disable Battery Optimization**. |
+
+

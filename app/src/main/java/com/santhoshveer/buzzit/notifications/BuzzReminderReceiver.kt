@@ -25,37 +25,45 @@ class BuzzReminderReceiver : BroadcastReceiver() {
                     val scheduledAt = intent.getLongExtra(BuzzReminderScheduler.EXTRA_SCHEDULED_AT, System.currentTimeMillis())
                     val now = System.currentTimeMillis()
                     val exactEnabled = PermissionHelper.canScheduleExactAlarms(appContext)
-                    val gbInstalled = GadgetbridgeBridge.isInstalled(appContext)
+                    val health = GadgetbridgeBridge.inspectHealth(appContext)
 
                     val db = BuzzDatabase(appContext)
                     try {
                         val settings = db.getAppSettings()
-                        val bridgeActive = gbInstalled && settings.bridgeLinked
+                        val gbReady = health.installed && health.running && health.bluetoothEnabled &&
+                            settings.bridgeLinked && settings.watchConnected
 
                         for (item in db.getEnabledReminders()) {
                             if (BuzzReminderScheduler.isDueForDelivery(item, now, scheduledAt, exactEnabled)) {
                                 var watchSent = 0
                                 var phoneSent = 0
 
-                                if (bridgeActive) {
-                                    val sent = GadgetbridgeBridge.sendNotification(
-                                        context = appContext,
-                                        title = item.title,
-                                        description = item.description,
-                                        mode = settings.intentMode
-                                    )
-                                    if (sent.isSuccess) watchSent = 1
-
-                                    val posted = NotificationHelper.postBuzzNotification(
-                                        context = appContext,
-                                        notificationId = (20000 + (item.id % 10000L)).toInt(),
-                                        title = item.title,
-                                        description = item.description,
-                                        vibrationEnabled = item.vibrationEnabled,
-                                        intensity = item.vibrationIntensity,
-                                        triggerHapticsDirectly = true
-                                    )
-                                    if (posted) phoneSent = 1
+                                if (settings.bridgeLinked) {
+                                    if (settings.phoneMirrorEnabled) {
+                                        val posted = NotificationHelper.postBuzzNotification(
+                                            context = appContext,
+                                            notificationId = (20000 + (item.id % 10000L)).toInt(),
+                                            title = item.title,
+                                            description = item.description,
+                                            vibrationEnabled = item.vibrationEnabled,
+                                            intensity = item.vibrationIntensity,
+                                            triggerHapticsDirectly = true
+                                        )
+                                        if (posted) phoneSent = 1
+                                    } else if (gbReady) {
+                                        val sent = GadgetbridgeBridge.sendNotification(
+                                            context = appContext,
+                                            title = item.title,
+                                            description = item.description,
+                                            mode = settings.intentMode
+                                        )
+                                        if (sent.isSuccess) {
+                                            watchSent = 1
+                                            if (item.vibrationEnabled) {
+                                                PhoneHaptics.vibrate(appContext, item.vibrationIntensity)
+                                            }
+                                        }
+                                    }
                                 }
 
                                 db.markTriggered(item.id, now)
